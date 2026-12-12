@@ -80,7 +80,7 @@ export function SkOrganizer() {
           namaIndustri: items[0].namaIndustri,
         });
       }
-      setMessage(items.length + " template SK berhasil disimpan di browser ini.");
+      setMessage(items.length + " template SK berhasil ditambahkan atau diperbarui. Template lain tetap tersimpan di browser ini.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "ZIP gagal diimpor.");
     } finally {
