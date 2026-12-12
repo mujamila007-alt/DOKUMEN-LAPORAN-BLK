@@ -84,7 +84,7 @@ function extractPrimaryInstructor(parsed: Document): string {
     const rows = Array.from(table.getElementsByTagNameNS(WORD_NS, "tr"));
     if (rows.length < 2) continue;
     const headerCells = Array.from(rows[0].children).filter((cell) => cell.localName === "tc");
-    const instructorColumn = headerCells.findIndex((cell) => /NAMA\s*\/\s*INSTRUKTUR/i.test(getCellText(cell)));
+    const instructorColumn = headerCells.findIndex((cell) => /NAMA\s*\/?\s*INSTRUKTUR/i.test(getCellText(cell)));
     if (instructorColumn < 0) continue;
 
     for (const row of rows.slice(1)) {
@@ -98,11 +98,25 @@ function extractPrimaryInstructor(parsed: Document): string {
 }
 
 export function formatBatchLabel(value: string): string {
-  return value
-    .trim()
-    .replace(/\s+/g, " ")
+  const normalized = value.trim().replace(/\s+/g, " ");
+  const match = normalized.match(/^(non\s+)?batch(?:\s+([ivxlcdm]+|\d+))?$/i);
+
+  if (match) {
+    const prefix = match[1] ? "Non Batch" : "Batch";
+    const suffix = match[2]
+      ? /^[ivxlcdm]+$/i.test(match[2]) ? match[2].toUpperCase() : match[2]
+      : "";
+    return suffix ? prefix + " " + suffix : prefix;
+  }
+
+  return normalized
     .toLocaleLowerCase("id-ID")
     .replace(/\b[a-z]/g, (letter) => letter.toLocaleUpperCase("id-ID"));
+}
+
+function formatBatchDocumentLabel(value: string): string {
+  const normalized = formatBatchLabel(value);
+  return normalized.replace(/^Batch\b/, "BATCH");
 }
 
 function getTemplateName(fileName: string): string {
@@ -184,6 +198,120 @@ function formatIndonesianDate(value: string): string {
 
 function escapeRegExp(value: string): string {
   return value.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
+}
+
+function setRunItalic(textNode: Element): void {
+  let run: Element | null = textNode;
+  while (run && run.localName !== "r") run = run.parentElement;
+  if (!run?.ownerDocument) return;
+
+  let properties = Array.from(run.children).find((child) => child.localName === "rPr");
+  if (!properties) {
+    properties = run.ownerDocument.createElementNS(WORD_NS, "w:rPr");
+    run.insertBefore(properties, run.firstChild);
+  }
+
+  let italic = Array.from(properties.children).find((child) => child.localName === "i");
+  if (!italic) {
+    italic = run.ownerDocument.createElementNS(WORD_NS, "w:i");
+    const followingProperty = Array.from(properties.children).find((child) =>
+      ["caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint"].includes(child.localName),
+    );
+    if (followingProperty) properties.insertBefore(italic, followingProperty);
+    else properties.appendChild(italic);
+  }
+
+  italic.removeAttributeNS(WORD_NS, "val");
+}
+
+function italicizeNodeRange(nodes: Element[], index: number, startOffset: number, endOffset: number): void {
+  const node = nodes[index];
+  const value = node?.textContent ?? "";
+  if (!node || startOffset < 0 || endOffset > value.length || startOffset >= endOffset) return;
+
+  let run: Element | null = node;
+  while (run && run.localName !== "r") run = run.parentElement;
+  if (!run?.parentNode || !run.ownerDocument) {
+    setRunItalic(node);
+    return;
+  }
+
+  const runTextNodes = Array.from(run.getElementsByTagNameNS(WORD_NS, "t"));
+  const nonProperties = Array.from(run.children).filter((child) => child.localName !== "rPr");
+  const canSplit = runTextNodes.length === 1 && runTextNodes[0] === node &&
+    nonProperties.length === 1 && nonProperties[0] === node;
+
+  if (!canSplit) {
+    setRunItalic(node);
+    return;
+  }
+
+  const fragments = [
+    { text: value.slice(0, startOffset), italic: false },
+    { text: value.slice(startOffset, endOffset), italic: true },
+    { text: value.slice(endOffset), italic: false },
+  ].filter((fragment) => fragment.text.length > 0);
+
+  const parent = run.parentNode;
+  const replacementNodes: Element[] = [];
+  for (const fragment of fragments) {
+    const clonedRun = run.cloneNode(true) as Element;
+    const clonedText = clonedRun.getElementsByTagNameNS(WORD_NS, "t")[0];
+    clonedText.textContent = fragment.text;
+    const xmlSpace = "http://www.w3.org/XML/1998/namespace";
+    if (/^\s|\s$/.test(fragment.text)) clonedText.setAttributeNS(xmlSpace, "xml:space", "preserve");
+    else clonedText.removeAttributeNS(xmlSpace, "space");
+    if (fragment.italic) setRunItalic(clonedText);
+    parent.insertBefore(clonedRun, run);
+    replacementNodes.push(clonedText);
+  }
+
+  parent.removeChild(run);
+  nodes.splice(index, 1, ...replacementNodes);
+}
+
+function italicizeTextRange(nodes: Element[], start: number, end: number): void {
+  const pieces: Array<{ index: number; startOffset: number; endOffset: number }> = [];
+  let cursor = 0;
+
+  for (let index = 0; index < nodes.length; index += 1) {
+    const value = nodes[index].textContent ?? "";
+    const next = cursor + value.length;
+    const overlapStart = Math.max(start, cursor);
+    const overlapEnd = Math.min(end, next);
+    if (overlapEnd > overlapStart) {
+      pieces.push({
+        index,
+        startOffset: overlapStart - cursor,
+        endOffset: overlapEnd - cursor,
+      });
+    }
+    cursor = next;
+  }
+
+  for (const piece of pieces.reverse()) {
+    italicizeNodeRange(nodes, piece.index, piece.startOffset, piece.endOffset);
+  }
+}
+
+function italicizeMatches(nodes: Element[], pattern: RegExp): void {
+  if (nodes.length === 0) return;
+  const source = getParagraphText(nodes);
+  const globalPattern = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : pattern.flags + "g");
+  const matches = Array.from(source.matchAll(globalPattern));
+  for (const match of matches.reverse()) {
+    if (typeof match.index === "number") {
+      italicizeTextRange(nodes, match.index, match.index + match[0].length);
+    }
+  }
+}
+
+function italicizeClassCoordinatorName(nodes: Element[]): void {
+  const source = getParagraphText(nodes);
+  const match = source.match(/Menunjuk\s+Saudara\s+(.+?)\s+sebagai\s+Penanggung\s+Jawab\s+Kelas/i);
+  if (!match || typeof match.index !== "number") return;
+  const nameStart = match.index + match[0].indexOf(match[1]);
+  italicizeTextRange(nodes, nameStart, nameStart + match[1].length);
 }
 
 function replaceTextRange(nodes: Element[], start: number, end: number, replacement: string): void {
@@ -365,6 +493,7 @@ export async function generateSkDocx(
 ): Promise<Blob> {
   const nomorSk = fields.nomorSk.trim();
   const batch = formatBatchLabel(fields.batch);
+  const batchForDocument = formatBatchDocumentLabel(fields.batch);
   const namaIndustri = fields.namaIndustri.trim();
   const namaInstruktur = fields.namaInstruktur.trim();
 
@@ -396,17 +525,23 @@ export async function generateSkDocx(
         new RegExp("Pada tanggal\\s+" + escapeRegExp(template.tanggalSk), "gi"),
         "Pada tanggal " + formatIndonesianDate(fields.tanggalSk),
       );
-      if (template.tanggalMulaiPelatihan && fields.tanggalMulaiPelatihan) {
-        replaceMatches(
-          nodes,
-          new RegExp("Pelatihan\\s+diselenggarakan\\s+mulai\\s+tanggal\\s+" + escapeRegExp(template.tanggalMulaiPelatihan), "gi"),
-          "Pelatihan diselenggarakan mulai tanggal " + formatIndonesianDate(fields.tanggalMulaiPelatihan),
-        );
+      const paragraphText = getParagraphText(nodes);
+      if (/Pelatihan\s+diselenggarakan\s+mulai\s+tanggal/i.test(paragraphText)) {
+        if (template.tanggalMulaiPelatihan && fields.tanggalMulaiPelatihan) {
+          replaceMatches(
+            nodes,
+            new RegExp(escapeRegExp(template.tanggalMulaiPelatihan), "gi"),
+            formatIndonesianDate(fields.tanggalMulaiPelatihan),
+          );
+        }
+        italicizeMatches(nodes, /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/g);
       }
       if (template.namaInstruktur && namaInstruktur) {
         replaceMatches(nodes, new RegExp(escapeRegExp(template.namaInstruktur), "gi"), namaInstruktur);
+        italicizeMatches(nodes, new RegExp(escapeRegExp(namaInstruktur), "gi"));
       }
-      replaceMatches(nodes, new RegExp(escapeRegExp(template.batch), "gi"), batch);
+      replaceMatches(nodes, new RegExp(escapeRegExp(template.batch), "gi"), batchForDocument);
+      italicizeClassCoordinatorName(nodes);
       replaceIndustryParagraph(nodes, template.namaIndustri, namaIndustri);
     }
 
