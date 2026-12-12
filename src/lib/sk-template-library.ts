@@ -14,6 +14,7 @@ export type SkTemplateSummary = {
   nomorSk: string;
   tanggalSk: string;
   tanggalMulaiPelatihan: string;
+  tanggalSelesaiPelatihan: string;
   batch: string;
   namaIndustri: string;
   namaInstruktur: string;
@@ -28,6 +29,7 @@ export type SkDocumentFields = {
   nomorSk: string;
   tanggalSk: string;
   tanggalMulaiPelatihan: string;
+  tanggalSelesaiPelatihan: string;
   batch: string;
   namaIndustri: string;
   namaInstruktur: string;
@@ -153,6 +155,7 @@ function extractTemplateMetadata(xml: string, id: string, fileName: string): SkT
   const numberMatch = fullText.match(/\bNOMOR\s+([0-9A-Z./-]+)/i);
   const dateMatch = fullText.match(/\bPada tanggal\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i);
   const trainingStartMatch = fullText.match(/Pelatihan\s+diselenggarakan\s+mulai\s+tanggal\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})\s+sampai\s+dengan/i);
+  const trainingDateRangeMatch = fullText.match(/Pelatihan\s+diselenggarakan\s+mulai\s+tanggal\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+sampai\s+dengan\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i);
   const industryText = paragraphTexts.find((value) =>
     /^(?:Materi\s+)?Industri$/i.test(value.trim()),
   );
@@ -170,6 +173,7 @@ function extractTemplateMetadata(xml: string, id: string, fileName: string): SkT
     nomorSk: numberMatch[1],
     tanggalSk: dateMatch[1],
     tanggalMulaiPelatihan: trainingStartMatch?.[1] ?? "",
+    tanggalSelesaiPelatihan: trainingDateRangeMatch?.[1] ?? "",
     batch: formatBatchLabel(batchMatch?.[0] ?? "Batch"),
     namaIndustri: industryText.trim(),
     namaInstruktur: extractPrimaryInstructor(parsed),
@@ -523,6 +527,7 @@ export async function listSkTemplates(): Promise<SkTemplateSummary[]> {
     for (const record of records) {
       if (
         record.tanggalMulaiPelatihan !== undefined &&
+        record.tanggalSelesaiPelatihan !== undefined &&
         record.namaInstruktur !== undefined &&
         record.namaPenanggungJawabKelas !== undefined &&
         record.batch === formatBatchLabel(record.batch)
@@ -585,6 +590,7 @@ export async function generateSkDocx(
     !namaIndustri ||
     !fields.tanggalSk ||
     (template.tanggalMulaiPelatihan && !fields.tanggalMulaiPelatihan) ||
+    (template.tanggalSelesaiPelatihan && !fields.tanggalSelesaiPelatihan) ||
     (template.namaInstruktur && !namaInstruktur) ||
     (template.namaPenanggungJawabKelas && !namaPenanggungJawabKelas)
   ) {
@@ -615,6 +621,13 @@ export async function generateSkDocx(
             nodes,
             new RegExp(escapeRegExp(template.tanggalMulaiPelatihan), "gi"),
             formatIndonesianDate(fields.tanggalMulaiPelatihan),
+          );
+        }
+        if (template.tanggalSelesaiPelatihan && fields.tanggalSelesaiPelatihan) {
+          replaceMatches(
+            nodes,
+            new RegExp(escapeRegExp(template.tanggalSelesaiPelatihan), "gi"),
+            formatIndonesianDate(fields.tanggalSelesaiPelatihan),
           );
         }
         italicizeMatches(nodes, /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/g);

@@ -21,6 +21,7 @@ function fieldsFromTemplate(item: SkTemplateSummary): SkDocumentFields {
     nomorSk: item.nomorSk,
     tanggalSk: dateTextToInput(item.tanggalSk),
     tanggalMulaiPelatihan: dateTextToInput(item.tanggalMulaiPelatihan ?? ""),
+    tanggalSelesaiPelatihan: dateTextToInput(item.tanggalSelesaiPelatihan ?? ""),
     batch: formatBatchLabel(item.batch),
     namaIndustri: item.namaIndustri,
     namaInstruktur: item.namaInstruktur ?? "",
@@ -31,7 +32,7 @@ function fieldsFromTemplate(item: SkTemplateSummary): SkDocumentFields {
 export function SkOrganizer() {
   const [templates, setTemplates] = useState<SkTemplateSummary[]>([]);
   const [selected, setSelected] = useState("");
-  const [fields, setFields] = useState<SkDocumentFields>({ nomorSk:"", tanggalSk:"", tanggalMulaiPelatihan:"", batch:"Non Batch", namaIndustri:"", namaInstruktur:"", namaPenanggungJawabKelas:"" });
+  const [fields, setFields] = useState<SkDocumentFields>({ nomorSk:"", tanggalSk:"", tanggalMulaiPelatihan:"", tanggalSelesaiPelatihan:"", batch:"Non Batch", namaIndustri:"", namaInstruktur:"", namaPenanggungJawabKelas:"" });
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -138,6 +139,7 @@ export function SkOrganizer() {
                   <label className="text-xs font-semibold text-[#56645a]">Nomor SK<input className={fieldClass} value={fields.nomorSk} onChange={(e)=>setFields({...fields,nomorSk:e.target.value})}/></label>
                   <label className="text-xs font-semibold text-[#56645a]">Tanggal SK<input type="date" className={fieldClass} value={fields.tanggalSk} onChange={(e)=>setFields({...fields,tanggalSk:e.target.value})}/></label>
                   <label className="text-xs font-semibold text-[#56645a]">Tanggal mulai pelatihan<input type="date" className={fieldClass} value={fields.tanggalMulaiPelatihan} onChange={(e)=>setFields({...fields,tanggalMulaiPelatihan:e.target.value})}/></label>
+                  <label className="text-xs font-semibold text-[#56645a]">Tanggal selesai pelatihan<input type="date" className={fieldClass} value={fields.tanggalSelesaiPelatihan} onChange={(e)=>setFields({...fields,tanggalSelesaiPelatihan:e.target.value})}/></label>
                   <label className="text-xs font-semibold text-[#56645a]">Nama instruktur<input className={fieldClass} value={fields.namaInstruktur} onChange={(e)=>setFields({...fields,namaInstruktur:e.target.value})} placeholder="Nama pada tabel instruktur"/></label>
                   <label className="text-xs font-semibold text-[#56645a]">Penanggung jawab kelas<input className={fieldClass} value={fields.namaPenanggungJawabKelas} onChange={(e)=>setFields({...fields,namaPenanggungJawabKelas:e.target.value})} placeholder="Nama setelah 'Menunjuk Saudara'"/></label>
                   <label className="text-xs font-semibold text-[#56645a]">Batch<input className={fieldClass} value={fields.batch} onChange={(e)=>setFields({...fields,batch:e.target.value})} onBlur={(e)=>setFields({...fields,batch:formatBatchLabel(e.currentTarget.value)})}/></label>
