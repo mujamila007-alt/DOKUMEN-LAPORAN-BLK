@@ -65,7 +65,15 @@ export function SkOrganizer() {
     try {
       const items = await importSkTemplateZip(file);
       setTemplates(items);
-      if (items[0]) chooseTemplate(items[0].id);
+      if (items[0]) {
+        setSelected(items[0].id);
+        setFields({
+          nomorSk: items[0].nomorSk,
+          tanggalSk: dateTextToInput(items[0].tanggalSk),
+          batch: items[0].batch,
+          namaIndustri: items[0].namaIndustri,
+        });
+      }
       setMessage(items.length + " template SK berhasil disimpan di browser ini.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "ZIP gagal diimpor.");
