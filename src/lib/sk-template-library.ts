@@ -255,9 +255,7 @@ export async function importSkTemplateZip(file: File): Promise<SkTemplateSummary
     database.close();
   }
 
-  return records
-    .map(({ data: _data, ...summary }) => summary)
-    .sort((left, right) => left.name.localeCompare(right.name, "id"));
+  return listSkTemplates();
 }
 
 export async function listSkTemplates(): Promise<SkTemplateSummary[]> {
