@@ -245,7 +245,7 @@ export async function importSkTemplateZip(file: File): Promise<SkTemplateSummary
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, "readwrite");
       const store = transaction.objectStore(STORE_NAME);
-      store.clear();
+      // Merge imported templates so adding Non Batch files never deletes existing Batch templates.
       records.forEach((record) => store.put(record));
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error("Template gagal disimpan."));
