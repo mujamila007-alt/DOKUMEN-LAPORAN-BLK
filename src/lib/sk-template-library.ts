@@ -97,7 +97,7 @@ function extractTemplateMetadata(xml: string, id: string, fileName: string): SkT
     fileName,
     nomorSk: numberMatch[1],
     tanggalSk: dateMatch[1],
-    batch: /non\s+batch/i.test(fullText) ? "NON BATCH" : "BATCH",
+    batch: /non\s+batch/i.test(fullText) ? "NON BATCH" : (fullText.match(/\bBATCH\b/i)?.[0] ?? "BATCH"),
     namaIndustri: industryText.trim(),
   };
 }
@@ -322,7 +322,7 @@ export async function generateSkDocx(
         new RegExp("Pada tanggal\\s+" + escapeRegExp(template.tanggalSk), "gi"),
         "Pada tanggal " + formatIndonesianDate(fields.tanggalSk),
       );
-      replaceMatches(nodes, /non\s+batch/gi, batch);
+      replaceMatches(nodes, /NON\s+BATCH/gi, batch);
       replaceIndustryParagraph(nodes, template.namaIndustri, namaIndustri);
     }
 
