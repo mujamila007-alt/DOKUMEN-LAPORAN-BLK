@@ -328,7 +328,7 @@ export function DocumentEditor({ initialDocument, folders, initialVersions }: {
             <div className="page-sheet mx-auto bg-white">
               <div className="page-running-head"><span>{metadata.category}</span><span>{metadata.documentNumber || "DOKUMEN INTERNAL"}</span></div>
               <EditorContent editor={editor} />
-              <div className="page-running-foot"><span>{metadata.department}</span><span>Dibuat dengan Lembar</span></div>
+              <div className="page-running-foot"><span>{metadata.department}</span><span>Laporan BLK Meulaboh (LBM)</span></div>
             </div>
           </div>
         </main>
