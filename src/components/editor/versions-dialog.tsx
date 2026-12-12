@@ -16,7 +16,8 @@ export function VersionsDialog({ open, onClose, documentId, initialVersions, onS
   const [versions, setVersions] = useState(initialVersions);
   const [selectedId, setSelectedId] = useState<string | null>(initialVersions[0]?.id ?? null);
   const [note, setNote] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loadedDocumentId, setLoadedDocumentId] = useState<string | null>(null);
+  const loading = open && loadedDocumentId !== documentId;
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
@@ -24,12 +25,27 @@ export function VersionsDialog({ open, onClose, documentId, initialVersions, onS
 
   useEffect(() => {
     if (!open) return;
-    setNote(""); setConfirmRestore(false);
-    setLoading(true);
-    fetch(`/api/documents/${documentId}/versions`).then((response) => response.json()).then((data: { versions?: VersionDTO[] }) => {
-      if (data.versions) { setVersions(data.versions); setSelectedId(data.versions[0]?.id ?? null); }
-    }).finally(() => setLoading(false));
+    let active = true;
+    fetch(`/api/documents/${documentId}/versions`)
+      .then((response) => response.json())
+      .then((data: { versions?: VersionDTO[] }) => {
+        if (active && data.versions) {
+          setVersions(data.versions);
+          setSelectedId(data.versions[0]?.id ?? null);
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setLoadedDocumentId(documentId);
+      });
+    return () => { active = false; };
   }, [open, documentId]);
+
+  const close = () => {
+    setNote("");
+    setConfirmRestore(false);
+    onClose();
+  };
 
   const save = async () => {
     setSaving(true);
@@ -42,11 +58,11 @@ export function VersionsDialog({ open, onClose, documentId, initialVersions, onS
     setRestoring(true);
     const success = await onRestore(selected);
     setRestoring(false);
-    if (success) { setConfirmRestore(false); onClose(); }
+    if (success) close();
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Riwayat versi" description="Simpan titik pemulihan sebelum revisi besar dan tinjau isi versi sebelumnya." wide>
+    <Modal open={open} onClose={close} title="Riwayat versi" description="Simpan titik pemulihan sebelum revisi besar dan tinjau isi versi sebelumnya." wide>
       <div className="border-b border-[#e5e9e4] bg-[#f3f6f0] px-6 py-4 sm:px-7">
         <div className="flex flex-col gap-2 sm:flex-row">
           <input value={note} onChange={(event) => setNote(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") save(); }} placeholder="Catatan versi, contoh: Sebelum review pimpinan" className="h-10 min-w-0 flex-1 rounded-xl border border-[#d8dfd5] bg-white px-3.5 text-xs outline-none focus:border-[#3157d5]" />
