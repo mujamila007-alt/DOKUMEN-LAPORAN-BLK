@@ -17,6 +17,7 @@ export type SkTemplateSummary = {
   batch: string;
   namaIndustri: string;
   namaInstruktur: string;
+  namaPenanggungJawabKelas: string;
 };
 
 type StoredSkTemplate = SkTemplateSummary & {
@@ -30,6 +31,7 @@ export type SkDocumentFields = {
   batch: string;
   namaIndustri: string;
   namaInstruktur: string;
+  namaPenanggungJawabKelas: string;
 };
 
 function openTemplateDatabase(): Promise<IDBDatabase> {
@@ -157,6 +159,8 @@ function extractTemplateMetadata(xml: string, id: string, fileName: string): SkT
     batch: formatBatchLabel(batchMatch?.[0] ?? "Batch"),
     namaIndustri: industryText.trim(),
     namaInstruktur: extractPrimaryInstructor(parsed),
+    namaPenanggungJawabKelas:
+      fullText.match(/Menunjuk\s+Saudara\s+([^\n]+?)\s+sebagai\s+Penanggung\s+Jawab\s+Kelas/i)?.[1]?.trim() ?? "",
   };
 }
 
@@ -444,6 +448,7 @@ export async function listSkTemplates(): Promise<SkTemplateSummary[]> {
       if (
         record.tanggalMulaiPelatihan !== undefined &&
         record.namaInstruktur !== undefined &&
+        record.namaPenanggungJawabKelas !== undefined &&
         record.batch === formatBatchLabel(record.batch)
       ) {
         refreshed.push(record);
@@ -496,6 +501,7 @@ export async function generateSkDocx(
   const batchForDocument = formatBatchDocumentLabel(fields.batch);
   const namaIndustri = fields.namaIndustri.trim();
   const namaInstruktur = fields.namaInstruktur.trim();
+  const namaPenanggungJawabKelas = fields.namaPenanggungJawabKelas.trim();
 
   if (
     !nomorSk ||
@@ -503,9 +509,10 @@ export async function generateSkDocx(
     !namaIndustri ||
     !fields.tanggalSk ||
     (template.tanggalMulaiPelatihan && !fields.tanggalMulaiPelatihan) ||
-    (template.namaInstruktur && !namaInstruktur)
+    (template.namaInstruktur && !namaInstruktur) ||
+    (template.namaPenanggungJawabKelas && !namaPenanggungJawabKelas)
   ) {
-    throw new Error("Lengkapi nomor SK, tanggal SK, tanggal mulai pelatihan, batch, nama industri, dan nama instruktur.");
+    throw new Error("Lengkapi nomor SK, tanggal SK, tanggal mulai pelatihan, batch, nama industri, nama instruktur, dan penanggung jawab kelas.");
   }
 
   const zip = await JSZip.loadAsync(template.data);
@@ -536,12 +543,20 @@ export async function generateSkDocx(
         }
         italicizeMatches(nodes, /\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/g);
       }
-      if (template.namaInstruktur && namaInstruktur) {
+      if (/Menunjuk\s+Saudara\s+.+?\s+sebagai\s+Penanggung\s+Jawab\s+Kelas/i.test(paragraphText)) {
+        if (template.namaPenanggungJawabKelas && namaPenanggungJawabKelas) {
+          replaceMatches(
+            nodes,
+            new RegExp(escapeRegExp(template.namaPenanggungJawabKelas), "gi"),
+            namaPenanggungJawabKelas,
+          );
+        }
+        italicizeClassCoordinatorName(nodes);
+      } else if (template.namaInstruktur && namaInstruktur) {
         replaceMatches(nodes, new RegExp(escapeRegExp(template.namaInstruktur), "gi"), namaInstruktur);
         italicizeMatches(nodes, new RegExp(escapeRegExp(namaInstruktur), "gi"));
       }
       replaceMatches(nodes, new RegExp(escapeRegExp(template.batch), "gi"), batchForDocument);
-      italicizeClassCoordinatorName(nodes);
       replaceIndustryParagraph(nodes, template.namaIndustri, namaIndustri);
     }
 
