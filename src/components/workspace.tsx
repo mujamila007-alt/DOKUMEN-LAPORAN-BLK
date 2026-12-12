@@ -175,6 +175,7 @@ export function Workspace({ initialDocuments, initialFolders, initialActivities 
       <div className="flex h-[86px] items-center px-6"><Brand inverse /></div>
       <div className="px-4">
         <button onClick={() => { setNewDocumentOpen(true); setMobileMenu(false); }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#d9f99d] px-4 py-3 text-[13px] font-bold text-[#193326] transition hover:bg-[#ccf784]"><Plus size={17} strokeWidth={2.5} /> Dokumen baru</button>
+        <Link href="/sk-penyelenggara" className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-[12px] font-semibold text-white/80 transition hover:bg-white/10 hover:text-white"><FileCheck2 size={16}/> SK Penyelenggara</Link>
       </div>
       <nav className="mt-7 px-3">
         <p className="mb-2 px-3 text-[9px] font-bold uppercase tracking-[0.18em] text-white/35">Ruang kerja</p>
