@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { EditorContent, useEditor } from "@tiptap/react";
 import {
@@ -16,6 +17,39 @@ import { Brand, Modal, StatusBadge, Toast, type ToastState } from "../ui";
 import { getContentStats, type DocumentContent, type DocumentDTO, type FolderDTO, type VersionDTO } from "@/lib/document-types";
 
 type SaveState = "saved" | "saving" | "unsaved" | "error";
+
+const EDITOR_SETTINGS_EVENT = "lbm-editor-settings-change";
+
+function subscribeEditorSettings(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(EDITOR_SETTINGS_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(EDITOR_SETTINGS_EVENT, onChange);
+  };
+}
+
+function getStoredZoomSnapshot() {
+  const saved = window.localStorage.getItem("lembar-editor-zoom");
+  return saved ?? (window.innerWidth < 640 ? "65" : "100");
+}
+
+function getServerZoomSnapshot() {
+  return "100";
+}
+
+function getStoredSpellCheckSnapshot() {
+  return window.localStorage.getItem("lembar-editor-spellcheck") ?? "true";
+}
+
+function getServerSpellCheckSnapshot() {
+  return "true";
+}
+
+function persistEditorSetting(key: string, value: string) {
+  window.localStorage.setItem(key, value);
+  window.dispatchEvent(new Event(EDITOR_SETTINGS_EVENT));
+}
 
 function safeFilename(title: string) {
   return title.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "dokumen-laporan";
@@ -44,8 +78,20 @@ export function DocumentEditor({ initialDocument, folders, initialVersions }: {
   const [linkUrl, setLinkUrl] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [imageAlt, setImageAlt] = useState("");
-  const [zoom, setZoom] = useState(100);
-  const [spellCheck, setSpellCheck] = useState(true);
+  const zoomSnapshot = useSyncExternalStore(subscribeEditorSettings, getStoredZoomSnapshot, getServerZoomSnapshot);
+  const spellCheckSnapshot = useSyncExternalStore(subscribeEditorSettings, getStoredSpellCheckSnapshot, getServerSpellCheckSnapshot);
+  const zoom = Math.min(150, Math.max(60, Number(zoomSnapshot) || 100));
+  const spellCheck = spellCheckSnapshot !== "false";
+  const setZoom = useCallback<Dispatch<SetStateAction<number>>>((next) => {
+    const current = Math.min(150, Math.max(60, Number(getStoredZoomSnapshot()) || 100));
+    const value = typeof next === "function" ? next(current) : next;
+    persistEditorSetting("lembar-editor-zoom", String(value));
+  }, []);
+  const setSpellCheck = useCallback<Dispatch<SetStateAction<boolean>>>((next) => {
+    const current = getStoredSpellCheckSnapshot() !== "false";
+    const value = typeof next === "function" ? next(current) : next;
+    persistEditorSetting("lembar-editor-spellcheck", String(value));
+  }, []);
   const [toast, setToast] = useState<ToastState>(null);
   const metadataRef = useRef(metadata);
   const revisionRef = useRef(revision);
@@ -69,14 +115,6 @@ export function DocumentEditor({ initialDocument, folders, initialVersions }: {
   useEffect(() => { editorRef.current = editor; }, [editor]);
 
   useEffect(() => {
-    const savedZoom = Number(window.localStorage.getItem("lembar-editor-zoom"));
-    if (savedZoom >= 60 && savedZoom <= 150) setZoom(savedZoom);
-    else if (window.innerWidth < 640) setZoom(65);
-    setSpellCheck(window.localStorage.getItem("lembar-editor-spellcheck") !== "false");
-  }, []);
-  useEffect(() => { window.localStorage.setItem("lembar-editor-zoom", String(zoom)); }, [zoom]);
-  useEffect(() => {
-    window.localStorage.setItem("lembar-editor-spellcheck", String(spellCheck));
     editor?.setOptions({ editorProps: { attributes: { class: "document-editor", spellcheck: String(spellCheck), "aria-label": "Isi dokumen laporan" } } });
   }, [spellCheck, editor]);
 
@@ -132,7 +170,6 @@ export function DocumentEditor({ initialDocument, folders, initialVersions }: {
 
   useEffect(() => {
     if (revision === 0) return;
-    setSaveState("unsaved");
     const timer = window.setTimeout(() => { void saveDocument(); }, 1400);
     return () => window.clearTimeout(timer);
   }, [revision, saveDocument]);
@@ -291,7 +328,7 @@ export function DocumentEditor({ initialDocument, folders, initialVersions }: {
             <div className="page-sheet mx-auto bg-white">
               <div className="page-running-head"><span>{metadata.category}</span><span>{metadata.documentNumber || "DOKUMEN INTERNAL"}</span></div>
               <EditorContent editor={editor} />
-              <div className="page-running-foot"><span>{metadata.department}</span><span>Dibuat dengan Lembar</span></div>
+              <div className="page-running-foot"><span>{metadata.department}</span><span>Laporan BLK Meulaboh (LBM)</span></div>
             </div>
           </div>
         </main>
@@ -314,11 +351,11 @@ export function DocumentEditor({ initialDocument, folders, initialVersions }: {
           <div className="flex items-center gap-3 text-[9px] font-bold uppercase tracking-[0.1em] text-[#a0a9a2]"><span className="h-px flex-1 bg-[#e2e6e0]" />atau gunakan URL<span className="h-px flex-1 bg-[#e2e6e0]" /></div>
           <input value={imageUrl.startsWith("data:") ? "Gambar dari perangkat siap disisipkan" : imageUrl} onChange={(event) => setImageUrl(event.target.value)} readOnly={imageUrl.startsWith("data:")} placeholder="https://contoh.go.id/gambar.jpg" className="w-full rounded-xl border border-[#dce2da] bg-white px-3.5 py-3 text-xs outline-none focus:border-[#3157d5] read-only:bg-[#f2f5f0] read-only:text-[#6f7e73]" />
           <input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} placeholder="Teks alternatif gambar (penting untuk aksesibilitas)" className="w-full rounded-xl border border-[#dce2da] bg-white px-3.5 py-3 text-xs outline-none focus:border-[#3157d5]" />
-          {imageUrl && <div className="max-h-40 overflow-hidden rounded-xl border border-[#e1e6de] bg-[#f2f4ef] p-2"><img src={imageUrl} alt={imageAlt || "Pratinjau gambar"} className="mx-auto max-h-36 max-w-full object-contain" /></div>}
+          {imageUrl && <div className="max-h-40 overflow-hidden rounded-xl border border-[#e1e6de] bg-[#f2f4ef] p-2"><Image src={imageUrl} alt={imageAlt || "Pratinjau gambar"} width={800} height={600} unoptimized className="mx-auto h-auto max-h-36 max-w-full object-contain" /></div>}
         </div>
         <div className="flex justify-end gap-2 border-t border-[#e5e9e4] px-6 py-4 sm:px-7"><button onClick={() => setImageOpen(false)} className="rounded-xl px-4 py-2.5 text-xs font-semibold text-[#6b796f]">Batal</button><button disabled={!imageUrl.trim()} onClick={insertImage} className="rounded-xl bg-[#173f35] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-40">Sisipkan gambar</button></div>
       </Modal>
-      <Modal open={shareOpen} onClose={() => setShareOpen(false)} title="Bagikan dokumen" description="Salin tautan langsung untuk membuka dokumen ini di ruang kerja Lembar.">
+      <Modal open={shareOpen} onClose={() => setShareOpen(false)} title="Bagikan dokumen" description="Salin tautan langsung untuk membuka dokumen ini di ruang kerja LBM.">
         <div className="px-6 py-6 sm:px-7"><div className="rounded-2xl bg-[#eef2ff] p-4"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-[#3157d5]"><Share2 size={18} /></span><div><p className="text-xs font-bold text-[#31477e]">Tautan dokumen internal</p><p className="mt-1 text-[10px] leading-4 text-[#67769d]">Penerima perlu akses ke aplikasi dan ruang kerja ini. Tidak ada publikasi ke internet yang dilakukan.</p></div></div></div><div className="mt-4 flex items-center gap-2 rounded-xl border border-[#dce2da] bg-white p-2 pl-3"><span className="min-w-0 flex-1 truncate text-[11px] text-[#718077]">/documents/{initialDocument.id}</span><button onClick={copyLink} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-[#173f35] px-3 py-2 text-[10px] font-bold text-white"><Copy size={13} /> Salin</button></div></div>
       </Modal>
       <Toast toast={toast} onClose={() => setToast(null)} />

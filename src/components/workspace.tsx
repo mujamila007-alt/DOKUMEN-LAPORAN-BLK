@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Archive, ArchiveRestore, ArrowRight, ArrowUpRight, CheckCircle2, ChevronDown, Clock3,
   Copy, Download, FileCheck2, FileText, Folder, FolderPlus, History, LayoutGrid, List,
@@ -14,10 +14,31 @@ import { formatDate, relativeDate, type ActivityDTO, type DocumentDTO, type Docu
 type View = "all" | "favorites" | "archived";
 type Layout = "grid" | "list";
 
-export function Workspace({ initialDocuments, initialFolders, initialActivities }: {
+const LAYOUT_STORAGE_KEY = "lembar-library-layout";
+const LAYOUT_CHANGE_EVENT = "lbm-library-layout-change";
+
+function subscribeToLayoutChanges(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(LAYOUT_CHANGE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(LAYOUT_CHANGE_EVENT, onChange);
+  };
+}
+
+function getLayoutSnapshot(): Layout {
+  return window.localStorage.getItem(LAYOUT_STORAGE_KEY) === "list" ? "list" : "grid";
+}
+
+function getServerLayoutSnapshot(): Layout {
+  return "grid";
+}
+
+export function Workspace({ initialDocuments, initialFolders, initialActivities, initialNow }: {
   initialDocuments: DocumentDTO[];
   initialFolders: FolderDTO[];
   initialActivities: ActivityDTO[];
+  initialNow: number;
 }) {
   const [documents, setDocuments] = useState(initialDocuments);
   const [folders, setFolders] = useState(initialFolders);
@@ -28,7 +49,11 @@ export function Workspace({ initialDocuments, initialFolders, initialActivities 
   const [status, setStatus] = useState<"all" | DocumentStatus>("all");
   const [category, setCategory] = useState("all");
   const [sort, setSort] = useState("updated");
-  const [layout, setLayout] = useState<Layout>("grid");
+  const layout = useSyncExternalStore(subscribeToLayoutChanges, getLayoutSnapshot, getServerLayoutSnapshot);
+  const setLayout = (nextLayout: Layout) => {
+    window.localStorage.setItem(LAYOUT_STORAGE_KEY, nextLayout);
+    window.dispatchEvent(new Event(LAYOUT_CHANGE_EVENT));
+  };
   const [newDocumentOpen, setNewDocumentOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -41,14 +66,12 @@ export function Workspace({ initialDocuments, initialFolders, initialActivities 
   const [folderColor, setFolderColor] = useState("#3157d5");
   const [folderBusy, setFolderBusy] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const toastIdRef = useRef(0);
 
-  const notify = (message: string, type: "success" | "error" = "success") => setToast({ id: Date.now(), message, type });
-
-  useEffect(() => {
-    const saved = window.localStorage.getItem("lembar-library-layout");
-    if (saved === "grid" || saved === "list") setLayout(saved);
-  }, []);
-  useEffect(() => { window.localStorage.setItem("lembar-library-layout", layout); }, [layout]);
+  const notify = (message: string, type: "success" | "error" = "success") => {
+    toastIdRef.current += 1;
+    setToast({ id: toastIdRef.current, message, type });
+  }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "/" && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) {
@@ -61,14 +84,14 @@ export function Workspace({ initialDocuments, initialFolders, initialActivities 
   }, []);
 
   const activeDocuments = documents.filter((doc) => !doc.isArchived);
-  const categories = useMemo(() => Array.from(new Set(activeDocuments.map((doc) => doc.category))).sort(), [documents]);
-  const stats = useMemo(() => ({
+  const categories = Array.from(new Set(activeDocuments.map((doc) => doc.category))).sort();
+  const stats = {
     total: activeDocuments.length,
     review: activeDocuments.filter((doc) => doc.status === "review").length,
     final: activeDocuments.filter((doc) => doc.status === "final").length,
-    week: activeDocuments.filter((doc) => Date.now() - new Date(doc.updatedAt).getTime() < 7 * 86400000).length,
+    week: activeDocuments.filter((doc) => initialNow - Date.parse(doc.updatedAt) < 7 * 86400000).length,
     words: activeDocuments.reduce((sum, doc) => sum + doc.wordCount, 0),
-  }), [documents]);
+  };
 
   const filtered = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase("id");
@@ -175,6 +198,7 @@ export function Workspace({ initialDocuments, initialFolders, initialActivities 
       <div className="flex h-[86px] items-center px-6"><Brand inverse /></div>
       <div className="px-4">
         <button onClick={() => { setNewDocumentOpen(true); setMobileMenu(false); }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#d9f99d] px-4 py-3 text-[13px] font-bold text-[#193326] transition hover:bg-[#ccf784]"><Plus size={17} strokeWidth={2.5} /> Dokumen baru</button>
+        <Link href="/sk-penyelenggara" className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-[12px] font-semibold text-white/80 transition hover:bg-white/10 hover:text-white"><FileCheck2 size={16}/> SK Penyelenggara</Link>
       </div>
       <nav className="mt-7 px-3">
         <p className="mb-2 px-3 text-[9px] font-bold uppercase tracking-[0.18em] text-white/35">Ruang kerja</p>
@@ -344,7 +368,7 @@ export function Workspace({ initialDocuments, initialFolders, initialActivities 
         </div>
       </main>
 
-      <NewDocumentDialog open={newDocumentOpen} onClose={() => setNewDocumentOpen(false)} folders={folders} initialFolderId={folderId === "all" ? null : folderId} />
+      <NewDocumentDialog key={newDocumentOpen ? "open" : "closed"} open={newDocumentOpen} onClose={() => setNewDocumentOpen(false)} folders={folders} initialFolderId={folderId === "all" ? null : folderId} />
       <Modal open={newFolderOpen} onClose={() => setNewFolderOpen(false)} title="Buat folder baru" description="Kelompokkan laporan berdasarkan unit, program, atau jenis dokumen.">
         <div className="space-y-4 px-6 py-6 sm:px-7">
           <label className="block"><span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.09em] text-[#66736b]">Nama folder</span><input autoFocus value={folderName} onChange={(event) => setFolderName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") createFolder(); }} className="w-full rounded-xl border border-[#dce2da] bg-white px-3.5 py-3 text-sm outline-none focus:border-[#3157d5]" placeholder="Contoh: Laporan Tahunan" /></label>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, FileText, LoaderCircle } from "lucide-react";
 import { Modal } from "./ui";
@@ -17,19 +17,9 @@ export function NewDocumentDialog({ open, onClose, folders, initialFolderId }: {
   const [templateId, setTemplateId] = useState("monthly-performance");
   const [title, setTitle] = useState("Laporan Kinerja Bulanan");
   const [titleTouched, setTitleTouched] = useState(false);
-  const [folderId, setFolderId] = useState("");
+  const [folderId, setFolderId] = useState(initialFolderId ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-    setTemplateId("monthly-performance");
-    setTitle("Laporan Kinerja Bulanan");
-    setTitleTouched(false);
-    setFolderId(initialFolderId ?? "");
-    setError("");
-    setBusy(false);
-  }, [open, initialFolderId]);
 
   const chooseTemplate = (id: string) => {
     setTemplateId(id);
