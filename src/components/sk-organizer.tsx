@@ -24,23 +24,29 @@ export function SkOrganizer() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const refresh = async () => {
-    const items = await listSkTemplates();
-    setTemplates(items);
-    if (items.length && !items.some((item) => item.id === selected)) {
-      setSelected(items[0].id);
-      setFields({
-        nomorSk: items[0].nomorSk,
-        tanggalSk: dateTextToInput(items[0].tanggalSk),
-        batch: items[0].batch,
-        namaIndustri: items[0].namaIndustri,
-      });
-    }
-  };
-
   useEffect(() => {
-    void refresh().catch((caught) => setError(caught instanceof Error ? caught.message : "Template gagal dimuat."))
-      .finally(() => setLoading(false));
+    let active = true;
+    listSkTemplates()
+      .then((items) => {
+        if (!active) return;
+        setTemplates(items);
+        if (items[0]) {
+          setSelected(items[0].id);
+          setFields({
+            nomorSk: items[0].nomorSk,
+            tanggalSk: dateTextToInput(items[0].tanggalSk),
+            batch: items[0].batch,
+            namaIndustri: items[0].namaIndustri,
+          });
+        }
+      })
+      .catch((caught) => {
+        if (active) setError(caught instanceof Error ? caught.message : "Template gagal dimuat.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
   }, []);
 
   const chooseTemplate = (id: string) => {
@@ -95,8 +101,10 @@ export function SkOrganizer() {
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = "SK_PENYELENGGARA_" + template.name.replace(/[^a-z0-9]+/gi,"_") + "_" + fields.batch.replace(/[^a-z0-9]+/gi,"_") + ".docx";
+      document.body.appendChild(anchor);
       anchor.click();
-      URL.revokeObjectURL(url);
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setMessage("Dokumen Word berhasil dibuat. Periksa kembali isi dan tata letaknya sebelum ditandatangani.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Dokumen gagal dibuat.");
