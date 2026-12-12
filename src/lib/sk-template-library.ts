@@ -7,6 +7,19 @@ const DATABASE_NAME = "lbm-sk-template-library";
 const STORE_NAME = "templates";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
+export type SkInstructorEntry = {
+  rowIndex: number;
+  namaInstruktur: string;
+  namaInstrukturPengganti?: string;
+};
+
+export type SkParticipantEntry = {
+  rowIndex: number;
+  namaPeserta: string;
+  tempatTanggalLahir: string;
+  jenisKelamin: string;
+};
+
 export type SkTemplateSummary = {
   id: string;
   name: string;
@@ -16,8 +29,8 @@ export type SkTemplateSummary = {
   tanggalMulaiPelatihan: string;
   tanggalSelesaiPelatihan: string;
   batch: string;
-  namaIndustri: string;
-  namaInstruktur: string;
+  daftarInstruktur: SkInstructorEntry[];
+  daftarPeserta: SkParticipantEntry[];
   namaPenanggungJawabKelas: string;
 };
 
@@ -31,8 +44,8 @@ export type SkDocumentFields = {
   tanggalMulaiPelatihan: string;
   tanggalSelesaiPelatihan: string;
   batch: string;
-  namaIndustri: string;
-  namaInstruktur: string;
+  daftarInstruktur: SkInstructorEntry[];
+  daftarPeserta: SkParticipantEntry[];
   namaPenanggungJawabKelas: string;
 };
 
@@ -82,23 +95,78 @@ function getCellText(cell: Element): string {
     .trim();
 }
 
-function extractPrimaryInstructor(parsed: Document): string {
+function normalizeTableHeader(value: string): string {
+  return value.replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/").trim();
+}
+
+function getTableCells(row: Element): Element[] {
+  return Array.from(row.children).filter((cell) => cell.localName === "tc");
+}
+
+function extractInstructorRows(parsed: Document): SkInstructorEntry[] {
   const tables = Array.from(parsed.getElementsByTagNameNS(WORD_NS, "tbl"));
   for (const table of tables) {
     const rows = Array.from(table.getElementsByTagNameNS(WORD_NS, "tr"));
     if (rows.length < 2) continue;
-    const headerCells = Array.from(rows[0].children).filter((cell) => cell.localName === "tc");
-    const instructorColumn = headerCells.findIndex((cell) => /NAMA\s*\/?\s*INSTRUKTUR/i.test(getCellText(cell)));
+    const headerCells = getTableCells(rows[0]);
+    const instructorColumn = headerCells.findIndex((cell) =>
+      /^NAMA\s*\/?\s*INSTRUKTUR$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
     if (instructorColumn < 0) continue;
+    const replacementColumn = headerCells.findIndex((cell) =>
+      /^INSTRUKTUR\s+PENGGANTI$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
 
-    for (const row of rows.slice(1)) {
-      const cells = Array.from(row.children).filter((cell) => cell.localName === "tc");
-      const rawName = cells[instructorColumn] ? getCellText(cells[instructorColumn]) : "";
-      const firstName = rawName.split(/\s*\/\s*|\n/)[0].trim();
-      if (firstName && firstName !== "-" && !/^JUMLAH$/i.test(firstName)) return firstName;
+    const entries: SkInstructorEntry[] = [];
+    for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
+      const cells = getTableCells(rows[rowIndex]);
+      const namaInstruktur = cells[instructorColumn] ? getCellText(cells[instructorColumn]) : "";
+      if (!namaInstruktur || /^JUMLAH$/i.test(namaInstruktur)) continue;
+      const entry: SkInstructorEntry = { rowIndex, namaInstruktur };
+      if (replacementColumn >= 0) {
+        entry.namaInstrukturPengganti = cells[replacementColumn]
+          ? getCellText(cells[replacementColumn])
+          : "";
+      }
+      entries.push(entry);
     }
+    return entries;
   }
-  return "";
+  return [];
+}
+
+function extractParticipantRows(parsed: Document): SkParticipantEntry[] {
+  const tables = Array.from(parsed.getElementsByTagNameNS(WORD_NS, "tbl"));
+  for (const table of tables) {
+    const rows = Array.from(table.getElementsByTagNameNS(WORD_NS, "tr"));
+    if (rows.length < 2) continue;
+    const headerCells = getTableCells(rows[0]);
+    const nameColumn = headerCells.findIndex((cell) =>
+      /^NAMA\s+PESERTA$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
+    const birthColumn = headerCells.findIndex((cell) =>
+      /^TEMPAT\s*\/\s*TANGGAL\s+LAHIR$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
+    const genderColumn = headerCells.findIndex((cell) =>
+      /^JENIS\s+KELAMIN$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
+    if (nameColumn < 0 || birthColumn < 0 || genderColumn < 0) continue;
+
+    const entries: SkParticipantEntry[] = [];
+    for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
+      const cells = getTableCells(rows[rowIndex]);
+      const namaPeserta = cells[nameColumn] ? getCellText(cells[nameColumn]) : "";
+      if (!namaPeserta || /^JUMLAH$/i.test(namaPeserta)) continue;
+      entries.push({
+        rowIndex,
+        namaPeserta,
+        tempatTanggalLahir: cells[birthColumn] ? getCellText(cells[birthColumn]) : "",
+        jenisKelamin: cells[genderColumn] ? getCellText(cells[genderColumn]) : "",
+      });
+    }
+    return entries;
+  }
+  return [];
 }
 
 export function formatBatchLabel(value: string): string {
@@ -156,12 +224,8 @@ function extractTemplateMetadata(xml: string, id: string, fileName: string): SkT
   const dateMatch = fullText.match(/\bPada tanggal\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i);
   const trainingStartMatch = fullText.match(/Pelatihan\s+diselenggarakan\s+mulai\s+tanggal\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})\s+sampai\s+dengan/i);
   const trainingDateRangeMatch = fullText.match(/Pelatihan\s+diselenggarakan\s+mulai\s+tanggal\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}\s+sampai\s+dengan\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i);
-  const industryText = paragraphTexts.find((value) =>
-    /^(?:Materi\s+)?Industri$/i.test(value.trim()),
-  );
-
-  if (!numberMatch?.[1] || !dateMatch?.[1] || !industryText) {
-    throw new Error("Nomor SK, tanggal penetapan, atau kolom industri tidak ditemukan.");
+  if (!numberMatch?.[1] || !dateMatch?.[1]) {
+    throw new Error("Nomor SK atau tanggal penetapan tidak ditemukan.");
   }
 
   const batchMatch = fullText.match(/\bNON\s+BATCH\b|\bBATCH(?:\s+\d+)?\b/i);
@@ -175,8 +239,8 @@ function extractTemplateMetadata(xml: string, id: string, fileName: string): SkT
     tanggalMulaiPelatihan: trainingStartMatch?.[1] ?? "",
     tanggalSelesaiPelatihan: trainingDateRangeMatch?.[1] ?? "",
     batch: formatBatchLabel(batchMatch?.[0] ?? "Batch"),
-    namaIndustri: industryText.trim(),
-    namaInstruktur: extractPrimaryInstructor(parsed),
+    daftarInstruktur: extractInstructorRows(parsed),
+    daftarPeserta: extractParticipantRows(parsed),
     namaPenanggungJawabKelas:
       fullText.match(/Menunjuk\s+Saudara\s+([^\n]+?)\s+sebagai\s+Penanggung\s+Jawab\s+Kelas/i)?.[1]?.trim() ?? "",
   };
@@ -454,13 +518,85 @@ function replaceMatches(nodes: Element[], pattern: RegExp, replacement: string):
   }
 }
 
-function replaceIndustryParagraph(nodes: Element[], originalIndustry: string, replacement: string): void {
-  const source = getParagraphText(nodes);
-  if (source.trim() !== originalIndustry) return;
 
-  const leading = source.length - source.trimStart().length;
-  const trailing = source.length - source.trimEnd().length;
-  replaceTextRange(nodes, leading, source.length - trailing, replacement);
+function replaceCellText(cell: Element, replacement: string): void {
+  const textNodes = Array.from(cell.getElementsByTagNameNS(WORD_NS, "t"));
+  if (textNodes.length === 0) {
+    if (!replacement) return;
+    const paragraph = cell.getElementsByTagNameNS(WORD_NS, "p")[0];
+    const ownerDocument = cell.ownerDocument;
+    if (!paragraph || !ownerDocument) return;
+    const run = ownerDocument.createElementNS(WORD_NS, "w:r");
+    const textNode = ownerDocument.createElementNS(WORD_NS, "w:t");
+    textNode.textContent = replacement;
+    if (/^\s|\s$/.test(replacement)) {
+      textNode.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
+    }
+    run.appendChild(textNode);
+    paragraph.appendChild(run);
+    return;
+  }
+
+  const currentLength = textNodes.reduce((length, node) => length + (node.textContent ?? "").length, 0);
+  if (currentLength === 0) {
+    textNodes[0].textContent = replacement;
+    return;
+  }
+  replaceTextRange(textNodes, 0, currentLength, replacement);
+}
+
+function updateInstructorTable(parsed: Document, entries: SkInstructorEntry[]): void {
+  if (entries.length === 0) return;
+  const tables = Array.from(parsed.getElementsByTagNameNS(WORD_NS, "tbl"));
+  for (const table of tables) {
+    const rows = Array.from(table.getElementsByTagNameNS(WORD_NS, "tr"));
+    if (rows.length < 2) continue;
+    const headerCells = getTableCells(rows[0]);
+    const instructorColumn = headerCells.findIndex((cell) =>
+      /^NAMA\s*\/?\s*INSTRUKTUR$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
+    if (instructorColumn < 0) continue;
+    const replacementColumn = headerCells.findIndex((cell) =>
+      /^INSTRUKTUR\s+PENGGANTI$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
+
+    for (const entry of entries) {
+      const cells = rows[entry.rowIndex] ? getTableCells(rows[entry.rowIndex]) : [];
+      if (cells[instructorColumn]) replaceCellText(cells[instructorColumn], entry.namaInstruktur);
+      if (replacementColumn >= 0 && entry.namaInstrukturPengganti !== undefined && cells[replacementColumn]) {
+        replaceCellText(cells[replacementColumn], entry.namaInstrukturPengganti);
+      }
+    }
+    return;
+  }
+}
+
+function updateParticipantTable(parsed: Document, entries: SkParticipantEntry[]): void {
+  if (entries.length === 0) return;
+  const tables = Array.from(parsed.getElementsByTagNameNS(WORD_NS, "tbl"));
+  for (const table of tables) {
+    const rows = Array.from(table.getElementsByTagNameNS(WORD_NS, "tr"));
+    if (rows.length < 2) continue;
+    const headerCells = getTableCells(rows[0]);
+    const nameColumn = headerCells.findIndex((cell) =>
+      /^NAMA\s+PESERTA$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
+    const birthColumn = headerCells.findIndex((cell) =>
+      /^TEMPAT\s*\/\s*TANGGAL\s+LAHIR$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
+    const genderColumn = headerCells.findIndex((cell) =>
+      /^JENIS\s+KELAMIN$/i.test(normalizeTableHeader(getCellText(cell))),
+    );
+    if (nameColumn < 0 || birthColumn < 0 || genderColumn < 0) continue;
+
+    for (const entry of entries) {
+      const cells = rows[entry.rowIndex] ? getTableCells(rows[entry.rowIndex]) : [];
+      if (cells[nameColumn]) replaceCellText(cells[nameColumn], entry.namaPeserta);
+      if (cells[birthColumn]) replaceCellText(cells[birthColumn], entry.tempatTanggalLahir);
+      if (cells[genderColumn]) replaceCellText(cells[genderColumn], entry.jenisKelamin);
+    }
+    return;
+  }
 }
 
 async function inspectTemplate(data: ArrayBuffer, id: string, fileName: string): Promise<StoredSkTemplate> {
@@ -528,7 +664,8 @@ export async function listSkTemplates(): Promise<SkTemplateSummary[]> {
       if (
         record.tanggalMulaiPelatihan !== undefined &&
         record.tanggalSelesaiPelatihan !== undefined &&
-        record.namaInstruktur !== undefined &&
+        record.daftarInstruktur !== undefined &&
+        record.daftarPeserta !== undefined &&
         record.namaPenanggungJawabKelas !== undefined &&
         record.batch === formatBatchLabel(record.batch)
       ) {
@@ -580,21 +717,19 @@ export async function generateSkDocx(
   const nomorSk = fields.nomorSk.trim();
   const batch = formatBatchLabel(fields.batch);
   const batchForDocument = formatBatchDocumentLabel(fields.batch);
-  const namaIndustri = fields.namaIndustri.trim();
-  const namaInstruktur = fields.namaInstruktur.trim();
   const namaPenanggungJawabKelas = fields.namaPenanggungJawabKelas.trim();
 
   if (
     !nomorSk ||
     !batch ||
-    !namaIndustri ||
     !fields.tanggalSk ||
     (template.tanggalMulaiPelatihan && !fields.tanggalMulaiPelatihan) ||
     (template.tanggalSelesaiPelatihan && !fields.tanggalSelesaiPelatihan) ||
-    (template.namaInstruktur && !namaInstruktur) ||
+    fields.daftarInstruktur.length !== template.daftarInstruktur.length ||
+    fields.daftarPeserta.length !== template.daftarPeserta.length ||
     (template.namaPenanggungJawabKelas && !namaPenanggungJawabKelas)
   ) {
-    throw new Error("Lengkapi nomor SK, tanggal SK, tanggal mulai pelatihan, batch, nama industri, nama instruktur, dan penanggung jawab kelas.");
+    throw new Error("Lengkapi data SK, tanggal pelatihan, serta pastikan daftar instruktur dan peserta tetap sesuai template.");
   }
 
   const zip = await JSZip.loadAsync(template.data);
@@ -641,14 +776,15 @@ export async function generateSkDocx(
           );
         }
         formatClassCoordinatorName(nodes);
-      } else if (template.namaInstruktur && namaInstruktur) {
-        replaceMatches(nodes, new RegExp(escapeRegExp(template.namaInstruktur), "gi"), namaInstruktur);
       }
       const batchReplacement = isDocumentHeading(paragraphText) ? batchForDocument : formatBatchBodyLabel(fields.batch);
       replaceMatches(nodes, new RegExp(escapeRegExp(template.batch), "gi"), batchReplacement);
-      replaceIndustryParagraph(nodes, template.namaIndustri, namaIndustri);
     }
 
+    if (entry.name.toLocaleLowerCase("en-US") === "word/document.xml") {
+      updateInstructorTable(parsed, fields.daftarInstruktur);
+      updateParticipantTable(parsed, fields.daftarPeserta);
+    }
     normalizeInstructorTableNameStyles(parsed);
     zip.file(entry.name, new XMLSerializer().serializeToString(parsed));
   }

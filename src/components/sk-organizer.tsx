@@ -23,8 +23,8 @@ function fieldsFromTemplate(item: SkTemplateSummary): SkDocumentFields {
     tanggalMulaiPelatihan: dateTextToInput(item.tanggalMulaiPelatihan ?? ""),
     tanggalSelesaiPelatihan: dateTextToInput(item.tanggalSelesaiPelatihan ?? ""),
     batch: formatBatchLabel(item.batch),
-    namaIndustri: item.namaIndustri,
-    namaInstruktur: item.namaInstruktur ?? "",
+    daftarInstruktur: (item.daftarInstruktur ?? []).map((row) => ({ ...row })),
+    daftarPeserta: (item.daftarPeserta ?? []).map((row) => ({ ...row })),
     namaPenanggungJawabKelas: item.namaPenanggungJawabKelas ?? "",
   };
 }
@@ -32,7 +32,7 @@ function fieldsFromTemplate(item: SkTemplateSummary): SkDocumentFields {
 export function SkOrganizer() {
   const [templates, setTemplates] = useState<SkTemplateSummary[]>([]);
   const [selected, setSelected] = useState("");
-  const [fields, setFields] = useState<SkDocumentFields>({ nomorSk:"", tanggalSk:"", tanggalMulaiPelatihan:"", tanggalSelesaiPelatihan:"", batch:"Non Batch", namaIndustri:"", namaInstruktur:"", namaPenanggungJawabKelas:"" });
+  const [fields, setFields] = useState<SkDocumentFields>({ nomorSk:"", tanggalSk:"", tanggalMulaiPelatihan:"", tanggalSelesaiPelatihan:"", batch:"Non Batch", daftarInstruktur:[], daftarPeserta:[], namaPenanggungJawabKelas:"" });
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
@@ -85,6 +85,24 @@ export function SkOrganizer() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const updateInstructor = (index: number, key: "namaInstruktur" | "namaInstrukturPengganti", value: string) => {
+    setFields((current) => ({
+      ...current,
+      daftarInstruktur: current.daftarInstruktur.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, [key]: value } : row,
+      ),
+    }));
+  };
+
+  const updateParticipant = (index: number, key: "namaPeserta" | "tempatTanggalLahir" | "jenisKelamin", value: string) => {
+    setFields((current) => ({
+      ...current,
+      daftarPeserta: current.daftarPeserta.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, [key]: value } : row,
+      ),
+    }));
   };
 
   const generate = async () => {
@@ -140,11 +158,74 @@ export function SkOrganizer() {
                   <label className="text-xs font-semibold text-[#56645a]">Tanggal SK<input type="date" className={fieldClass} value={fields.tanggalSk} onChange={(e)=>setFields({...fields,tanggalSk:e.target.value})}/></label>
                   <label className="text-xs font-semibold text-[#56645a]">Tanggal mulai pelatihan<input type="date" className={fieldClass} value={fields.tanggalMulaiPelatihan} onChange={(e)=>setFields({...fields,tanggalMulaiPelatihan:e.target.value})}/></label>
                   <label className="text-xs font-semibold text-[#56645a]">Tanggal selesai pelatihan<input type="date" className={fieldClass} value={fields.tanggalSelesaiPelatihan} onChange={(e)=>setFields({...fields,tanggalSelesaiPelatihan:e.target.value})}/></label>
-                  <label className="text-xs font-semibold text-[#56645a]">Nama instruktur<input className={fieldClass} value={fields.namaInstruktur} onChange={(e)=>setFields({...fields,namaInstruktur:e.target.value})} placeholder="Nama pada tabel instruktur"/></label>
                   <label className="text-xs font-semibold text-[#56645a]">Penanggung jawab kelas<input className={fieldClass} value={fields.namaPenanggungJawabKelas} onChange={(e)=>setFields({...fields,namaPenanggungJawabKelas:e.target.value})} placeholder="Nama setelah 'Menunjuk Saudara'"/></label>
                   <label className="text-xs font-semibold text-[#56645a]">Batch<input className={fieldClass} value={fields.batch} onChange={(e)=>setFields({...fields,batch:e.target.value})} onBlur={(e)=>setFields({...fields,batch:formatBatchLabel(e.currentTarget.value)})}/></label>
-                  <label className="text-xs font-semibold text-[#56645a]">Nama industri<input className={fieldClass} value={fields.namaIndustri} onChange={(e)=>setFields({...fields,namaIndustri:e.target.value})}/></label>
                 </div>
+
+                <section className="mt-7 border-t border-[#e7ebe5] pt-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold">Susunan instruktur</h3>
+                      <p className="mt-1 text-xs leading-5 text-[#7a867e]">Edit nama pada baris masing-masing. Label dan kolom dokumen tetap dipertahankan.</p>
+                    </div>
+                    <span className="rounded-full bg-[#f0f3ed] px-2.5 py-1 text-[11px] font-semibold text-[#526257]">{fields.daftarInstruktur.length} nama</span>
+                  </div>
+                  {fields.daftarInstruktur.length ? (
+                    <div className="mt-4 space-y-3">
+                      {fields.daftarInstruktur.map((row, index) => (
+                        <div key={row.rowIndex} className="rounded-xl border border-[#e3e8e0] bg-[#fbfcfa] p-3.5">
+                          <p className="mb-3 text-xs font-bold text-[#435248]">Instruktur {index + 1}</p>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="text-xs font-semibold text-[#56645a]">Nama instruktur
+                              <input className={fieldClass} value={row.namaInstruktur} onChange={(e)=>updateInstructor(index,"namaInstruktur",e.target.value)}/>
+                            </label>
+                            {row.namaInstrukturPengganti !== undefined && (
+                              <label className="text-xs font-semibold text-[#56645a]">Instruktur pengganti
+                                <input className={fieldClass} value={row.namaInstrukturPengganti} onChange={(e)=>updateInstructor(index,"namaInstrukturPengganti",e.target.value)}/>
+                              </label>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-3 rounded-lg bg-[#fafbf9] p-3 text-xs text-[#7a867e]">Kolom nama instruktur tidak terdeteksi pada template ini.</p>
+                  )}
+                  <p className="mt-3 text-[11px] text-[#7a867e]">Tulisan atau label “Industri” pada format SK tidak akan diubah.</p>
+                </section>
+
+                <section className="mt-7 border-t border-[#e7ebe5] pt-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold">Susunan peserta pelatihan</h3>
+                      <p className="mt-1 text-xs leading-5 text-[#7a867e]">Ubah nama, tempat/tanggal lahir, dan jenis kelamin masing-masing peserta.</p>
+                    </div>
+                    <span className="rounded-full bg-[#f0f3ed] px-2.5 py-1 text-[11px] font-semibold text-[#526257]">{fields.daftarPeserta.length} peserta</span>
+                  </div>
+                  {fields.daftarPeserta.length ? (
+                    <div className="mt-4 space-y-3">
+                      {fields.daftarPeserta.map((row, index) => (
+                        <div key={row.rowIndex} className="rounded-xl border border-[#e3e8e0] bg-[#fbfcfa] p-3.5">
+                          <p className="mb-3 text-xs font-bold text-[#435248]">Peserta {index + 1}</p>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="text-xs font-semibold text-[#56645a] sm:col-span-2">Nama peserta
+                              <input className={fieldClass} value={row.namaPeserta} onChange={(e)=>updateParticipant(index,"namaPeserta",e.target.value)}/>
+                            </label>
+                            <label className="text-xs font-semibold text-[#56645a]">Tempat/tanggal lahir
+                              <input className={fieldClass} value={row.tempatTanggalLahir} onChange={(e)=>updateParticipant(index,"tempatTanggalLahir",e.target.value)}/>
+                            </label>
+                            <label className="text-xs font-semibold text-[#56645a]">Jenis kelamin
+                              <input className={fieldClass} value={row.jenisKelamin} onChange={(e)=>updateParticipant(index,"jenisKelamin",e.target.value)} placeholder="L / P"/>
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-3 rounded-lg bg-[#fafbf9] p-3 text-xs text-[#7a867e]">Tabel peserta tidak terdeteksi pada template ini.</p>
+                  )}
+                </section>
+
                 <button disabled={busy} onClick={generate} className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#173f35] px-5 py-3.5 text-sm font-bold text-white hover:bg-[#0e3028] disabled:opacity-60"><Download size={16}/> {busy ? "Memproses…" : "Buat & unduh SK (.docx)"}</button>
               </>
             ) : (
