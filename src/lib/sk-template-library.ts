@@ -117,8 +117,22 @@ export function formatBatchLabel(value: string): string {
 }
 
 function formatBatchDocumentLabel(value: string): string {
-  const normalized = formatBatchLabel(value);
-  return normalized.replace(/^Batch\b/, "BATCH");
+  return formatBatchLabel(value)
+    .replace(/^Non Batch\b/i, "NON BATCH")
+    .replace(/^Batch\b/i, "BATCH");
+}
+
+function formatBatchBodyLabel(value: string): string {
+  return formatBatchLabel(value)
+    .replace(/^Non Batch\b/i, "Non batch")
+    .replace(/^Batch\b/i, "batch");
+}
+
+function isDocumentHeading(text: string): boolean {
+  const normalized = text.trim();
+  const letters = normalized.match(/[A-Za-z]/g) ?? [];
+  const allCaps = letters.length > 0 && letters.every((letter) => letter === letter.toUpperCase());
+  return allCaps || /^(?:KEPUTUSAN KEPALA|TENTANG\b|PENYELENGGARAAN PELATIHAN VOKASI NASIONAL)\b/i.test(normalized);
 }
 
 function getTemplateName(fileName: string): string {
@@ -204,7 +218,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&");
 }
 
-function setRunItalic(textNode: Element): void {
+function setRunStyle(textNode: Element, propertyName: "i" | "b", enabled: boolean): void {
   let run: Element | null = textNode;
   while (run && run.localName !== "r") run = run.parentElement;
   if (!run?.ownerDocument) return;
@@ -215,20 +229,31 @@ function setRunItalic(textNode: Element): void {
     run.insertBefore(properties, run.firstChild);
   }
 
-  let italic = Array.from(properties.children).find((child) => child.localName === "i");
-  if (!italic) {
-    italic = run.ownerDocument.createElementNS(WORD_NS, "w:i");
-    const followingProperty = Array.from(properties.children).find((child) =>
-      ["caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint"].includes(child.localName),
-    );
-    if (followingProperty) properties.insertBefore(italic, followingProperty);
-    else properties.appendChild(italic);
+  let property = Array.from(properties.children).find((child) => child.localName === propertyName);
+  if (!property) {
+    property = run.ownerDocument.createElementNS(WORD_NS, propertyName === "i" ? "w:i" : "w:b");
+    const order = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "strike", "dstrike", "outline", "shadow", "emboss", "imprint"];
+    const propertyOrder = order.indexOf(propertyName);
+    const followingProperty = Array.from(properties.children).find((child) => {
+      const childOrder = order.indexOf(child.localName);
+      return childOrder >= 0 && childOrder > propertyOrder;
+    });
+    if (followingProperty) properties.insertBefore(property, followingProperty);
+    else properties.appendChild(property);
   }
 
-  italic.removeAttributeNS(WORD_NS, "val");
+  if (enabled) property.removeAttributeNS(WORD_NS, "val");
+  else property.setAttributeNS(WORD_NS, "w:val", "0");
 }
 
-function italicizeNodeRange(nodes: Element[], index: number, startOffset: number, endOffset: number): void {
+function styleNodeRange(
+  nodes: Element[],
+  index: number,
+  startOffset: number,
+  endOffset: number,
+  propertyName: "i" | "b",
+  enabled: boolean,
+): void {
   const node = nodes[index];
   const value = node?.textContent ?? "";
   if (!node || startOffset < 0 || endOffset > value.length || startOffset >= endOffset) return;
@@ -236,7 +261,7 @@ function italicizeNodeRange(nodes: Element[], index: number, startOffset: number
   let run: Element | null = node;
   while (run && run.localName !== "r") run = run.parentElement;
   if (!run?.parentNode || !run.ownerDocument) {
-    setRunItalic(node);
+    setRunStyle(node, propertyName, enabled);
     return;
   }
 
@@ -246,14 +271,14 @@ function italicizeNodeRange(nodes: Element[], index: number, startOffset: number
     nonProperties.length === 1 && nonProperties[0] === node;
 
   if (!canSplit) {
-    setRunItalic(node);
+    setRunStyle(node, propertyName, enabled);
     return;
   }
 
   const fragments = [
-    { text: value.slice(0, startOffset), italic: false },
-    { text: value.slice(startOffset, endOffset), italic: true },
-    { text: value.slice(endOffset), italic: false },
+    { text: value.slice(0, startOffset), styled: false },
+    { text: value.slice(startOffset, endOffset), styled: true },
+    { text: value.slice(endOffset), styled: false },
   ].filter((fragment) => fragment.text.length > 0);
 
   const parent = run.parentNode;
@@ -265,7 +290,7 @@ function italicizeNodeRange(nodes: Element[], index: number, startOffset: number
     const xmlSpace = "http://www.w3.org/XML/1998/namespace";
     if (/^\s|\s$/.test(fragment.text)) clonedText.setAttributeNS(xmlSpace, "xml:space", "preserve");
     else clonedText.removeAttributeNS(xmlSpace, "space");
-    if (fragment.italic) setRunItalic(clonedText);
+    if (fragment.styled) setRunStyle(clonedText, propertyName, enabled);
     parent.insertBefore(clonedRun, run);
     replacementNodes.push(clonedText);
   }
@@ -274,7 +299,13 @@ function italicizeNodeRange(nodes: Element[], index: number, startOffset: number
   nodes.splice(index, 1, ...replacementNodes);
 }
 
-function italicizeTextRange(nodes: Element[], start: number, end: number): void {
+function styleTextRange(
+  nodes: Element[],
+  start: number,
+  end: number,
+  propertyName: "i" | "b",
+  enabled: boolean,
+): void {
   const pieces: Array<{ index: number; startOffset: number; endOffset: number }> = [];
   let cursor = 0;
 
@@ -294,8 +325,20 @@ function italicizeTextRange(nodes: Element[], start: number, end: number): void 
   }
 
   for (const piece of pieces.reverse()) {
-    italicizeNodeRange(nodes, piece.index, piece.startOffset, piece.endOffset);
+    styleNodeRange(nodes, piece.index, piece.startOffset, piece.endOffset, propertyName, enabled);
   }
+}
+
+function italicizeTextRange(nodes: Element[], start: number, end: number): void {
+  styleTextRange(nodes, start, end, "i", true);
+}
+
+function deItalicizeTextRange(nodes: Element[], start: number, end: number): void {
+  styleTextRange(nodes, start, end, "i", false);
+}
+
+function boldTextRange(nodes: Element[], start: number, end: number): void {
+  styleTextRange(nodes, start, end, "b", true);
 }
 
 function italicizeMatches(nodes: Element[], pattern: RegExp): void {
@@ -310,12 +353,45 @@ function italicizeMatches(nodes: Element[], pattern: RegExp): void {
   }
 }
 
-function italicizeClassCoordinatorName(nodes: Element[]): void {
+function formatClassCoordinatorName(nodes: Element[]): void {
   const source = getParagraphText(nodes);
   const match = source.match(/Menunjuk\s+Saudara\s+(.+?)\s+sebagai\s+Penanggung\s+Jawab\s+Kelas/i);
   if (!match || typeof match.index !== "number") return;
   const nameStart = match.index + match[0].indexOf(match[1]);
-  italicizeTextRange(nodes, nameStart, nameStart + match[1].length);
+  const nameEnd = nameStart + match[1].length;
+  deItalicizeTextRange(nodes, nameStart, nameEnd);
+  boldTextRange(nodes, nameStart, nameEnd);
+}
+
+function normalizeInstructorTableNameStyles(parsed: Document): void {
+  const tables = Array.from(parsed.getElementsByTagNameNS(WORD_NS, "tbl"));
+  for (const table of tables) {
+    const rows = Array.from(table.getElementsByTagNameNS(WORD_NS, "tr"));
+    if (rows.length < 2) continue;
+
+    const headerCells = Array.from(rows[0].children).filter((cell) => cell.localName === "tc");
+    const instructorColumns = headerCells
+      .map((cell, index) => ({
+        index,
+        label: getCellText(cell).replace(/\s+/g, " ").trim(),
+      }))
+      .filter(({ label }) =>
+        /^(?:NAMA(?:\s*\/?\s*INSTRUKTUR)?|INSTRUKTUR(?:\s+PENGGANTI)?)$/i.test(label),
+      )
+      .map(({ index }) => index);
+
+    if (instructorColumns.length === 0) continue;
+
+    for (const row of rows.slice(1)) {
+      const cells = Array.from(row.children).filter((cell) => cell.localName === "tc");
+      for (const columnIndex of instructorColumns) {
+        const cell = cells[columnIndex];
+        if (!cell) continue;
+        const textNodes = Array.from(cell.getElementsByTagNameNS(WORD_NS, "t"));
+        textNodes.forEach((textNode) => setRunStyle(textNode, "i", false));
+      }
+    }
+  }
 }
 
 function replaceTextRange(nodes: Element[], start: number, end: number, replacement: string): void {
@@ -548,18 +624,19 @@ export async function generateSkDocx(
           replaceMatches(
             nodes,
             new RegExp(escapeRegExp(template.namaPenanggungJawabKelas), "gi"),
-            namaPenanggungJawabKelas,
+            namaPenanggungJawabKelas.toLocaleLowerCase("id-ID"),
           );
         }
-        italicizeClassCoordinatorName(nodes);
+        formatClassCoordinatorName(nodes);
       } else if (template.namaInstruktur && namaInstruktur) {
         replaceMatches(nodes, new RegExp(escapeRegExp(template.namaInstruktur), "gi"), namaInstruktur);
-        italicizeMatches(nodes, new RegExp(escapeRegExp(namaInstruktur), "gi"));
       }
-      replaceMatches(nodes, new RegExp(escapeRegExp(template.batch), "gi"), batchForDocument);
+      const batchReplacement = isDocumentHeading(paragraphText) ? batchForDocument : formatBatchBodyLabel(fields.batch);
+      replaceMatches(nodes, new RegExp(escapeRegExp(template.batch), "gi"), batchReplacement);
       replaceIndustryParagraph(nodes, template.namaIndustri, namaIndustri);
     }
 
+    normalizeInstructorTableNameStyles(parsed);
     zip.file(entry.name, new XMLSerializer().serializeToString(parsed));
   }
 
