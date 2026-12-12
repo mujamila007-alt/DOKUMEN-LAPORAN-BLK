@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CalendarDays, ChevronDown, FileText, Folder, PanelRightClose, Tag } from "lucide-react";
 import { formatDate, type DocumentDTO, type FolderDTO } from "@/lib/document-types";
 
@@ -14,8 +14,8 @@ export function MetadataPanel({ document, folders, open, onClose, onChange }: {
   onClose: () => void;
   onChange: (patch: Partial<DocumentDTO>) => void;
 }) {
-  const [tagInput, setTagInput] = useState(document.tags.join(", "));
-  useEffect(() => { setTagInput(document.tags.join(", ")); }, [document.id]);
+  const [tagDraft, setTagDraft] = useState({ documentId: document.id, value: document.tags.join(", ") });
+  const tagInput = tagDraft.documentId === document.id ? tagDraft.value : document.tags.join(", ");
 
   return (
     <>
@@ -48,7 +48,7 @@ export function MetadataPanel({ document, folders, open, onClose, onChange }: {
           <section>
             <div className="mb-4 flex items-center gap-2 text-[#5f7165]"><Tag size={14} /><h3 className="text-[10px] font-bold uppercase tracking-[0.1em]">Ringkasan & label</h3></div>
             <label className="block"><span className={labelClass}>Ringkasan pada pustaka</span><textarea value={document.summary} onChange={(event) => onChange({ summary: event.target.value })} rows={4} className={`${inputClass} resize-none leading-5`} placeholder="Ringkas isi dan tujuan laporan…" /></label>
-            <label className="mt-4 block"><span className={labelClass}>Label (pisahkan dengan koma)</span><input value={tagInput} onChange={(event) => setTagInput(event.target.value)} onBlur={() => onChange({ tags: Array.from(new Set(tagInput.split(",").map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean))).slice(0, 12) })} className={inputClass} placeholder="triwulan, kinerja, 2026" /><span className="mt-1.5 block text-[9px] leading-4 text-[#939d95]">Label memudahkan pencarian dari dasbor.</span></label>
+            <label className="mt-4 block"><span className={labelClass}>Label (pisahkan dengan koma)</span><input value={tagInput} onChange={(event) => setTagDraft({ documentId: document.id, value: event.target.value })} onBlur={() => onChange({ tags: Array.from(new Set(tagInput.split(",").map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean))).slice(0, 12) })} className={inputClass} placeholder="triwulan, kinerja, 2026" /><span className="mt-1.5 block text-[9px] leading-4 text-[#939d95]">Label memudahkan pencarian dari dasbor.</span></label>
           </section>
           <section className="rounded-xl border border-[#e0e5dd] bg-white p-3.5 text-[9px] leading-5 text-[#869189]">
             <div className="flex justify-between gap-3"><span>Dibuat</span><strong className="font-medium text-[#59685e]">{formatDate(document.createdAt)}</strong></div>
