@@ -291,7 +291,7 @@ export function DocumentEditor({ initialDocument, folders, initialVersions }: {
   const SaveIcon = saveConfig.icon;
 
   return (
-    <div className="min-h-screen bg-[#e9ede8] text-[#203026]">
+    <div className="min-h-[calc(100vh-44px)] bg-[#e9ede8] text-[#203026]">
       <style>{`@media print { @page { size: ${metadata.pageSize} ${metadata.orientation}; margin: 25.4mm; } }`}</style>
       <header className="no-print sticky top-0 z-40 flex h-[64px] items-center gap-2 border-b border-[#dfe4dc] bg-white px-3 sm:px-5">
         <button onClick={goBack} aria-label="Kembali ke pustaka" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[#66756b] transition hover:bg-[#eff2ed]"><ArrowLeft size={18} /></button>

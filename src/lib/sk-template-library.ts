@@ -13,8 +13,10 @@ export type SkTemplateSummary = {
   fileName: string;
   nomorSk: string;
   tanggalSk: string;
+  tanggalMulaiPelatihan: string;
   batch: string;
   namaIndustri: string;
+  namaInstruktur: string;
 };
 
 type StoredSkTemplate = SkTemplateSummary & {
@@ -24,8 +26,10 @@ type StoredSkTemplate = SkTemplateSummary & {
 export type SkDocumentFields = {
   nomorSk: string;
   tanggalSk: string;
+  tanggalMulaiPelatihan: string;
   batch: string;
   namaIndustri: string;
+  namaInstruktur: string;
 };
 
 function openTemplateDatabase(): Promise<IDBDatabase> {
@@ -66,6 +70,41 @@ function getParagraphText(nodes: Element[]): string {
   return nodes.map((node) => node.textContent ?? "").join("");
 }
 
+function getCellText(cell: Element): string {
+  return Array.from(cell.getElementsByTagNameNS(WORD_NS, "p"))
+    .map((paragraph) => getParagraphText(Array.from(paragraph.getElementsByTagNameNS(WORD_NS, "t"))))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractPrimaryInstructor(parsed: Document): string {
+  const tables = Array.from(parsed.getElementsByTagNameNS(WORD_NS, "tbl"));
+  for (const table of tables) {
+    const rows = Array.from(table.getElementsByTagNameNS(WORD_NS, "tr"));
+    if (rows.length < 2) continue;
+    const headerCells = Array.from(rows[0].children).filter((cell) => cell.localName === "tc");
+    const instructorColumn = headerCells.findIndex((cell) => /NAMA\s*\/\s*INSTRUKTUR/i.test(getCellText(cell)));
+    if (instructorColumn < 0) continue;
+
+    for (const row of rows.slice(1)) {
+      const cells = Array.from(row.children).filter((cell) => cell.localName === "tc");
+      const rawName = cells[instructorColumn] ? getCellText(cells[instructorColumn]) : "";
+      const firstName = rawName.split(/\s*\/\s*|\n/)[0].trim();
+      if (firstName && firstName !== "-" && !/^JUMLAH$/i.test(firstName)) return firstName;
+    }
+  }
+  return "";
+}
+
+export function formatBatchLabel(value: string): string {
+  return value
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase("id-ID")
+    .replace(/\b[a-z]/g, (letter) => letter.toLocaleUpperCase("id-ID"));
+}
+
 function getTemplateName(fileName: string): string {
   return fileName
     .split("/")
@@ -83,6 +122,7 @@ function extractTemplateMetadata(xml: string, id: string, fileName: string): SkT
   const fullText = paragraphTexts.join("\n");
   const numberMatch = fullText.match(/\bNOMOR\s+([0-9A-Z./-]+)/i);
   const dateMatch = fullText.match(/\bPada tanggal\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})/i);
+  const trainingStartMatch = fullText.match(/Pelatihan\s+diselenggarakan\s+mulai\s+tanggal\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})\s+sampai\s+dengan/i);
   const industryText = paragraphTexts.find((value) =>
     /^(?:Materi\s+)?Industri$/i.test(value.trim()),
   );
@@ -99,8 +139,10 @@ function extractTemplateMetadata(xml: string, id: string, fileName: string): SkT
     fileName,
     nomorSk: numberMatch[1],
     tanggalSk: dateMatch[1],
-    batch: batchMatch?.[0] ?? "BATCH",
+    tanggalMulaiPelatihan: trainingStartMatch?.[1] ?? "",
+    batch: formatBatchLabel(batchMatch?.[0] ?? "Batch"),
     namaIndustri: industryText.trim(),
+    namaInstruktur: extractPrimaryInstructor(parsed),
   };
 }
 
@@ -261,23 +303,47 @@ export async function importSkTemplateZip(file: File): Promise<SkTemplateSummary
 export async function listSkTemplates(): Promise<SkTemplateSummary[]> {
   const database = await openTemplateDatabase();
   try {
-    return await new Promise((resolve, reject) => {
+    const records = await new Promise<StoredSkTemplate[]>((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, "readonly");
       const request = transaction.objectStore(STORE_NAME).getAll();
-      request.onsuccess = () => {
-        const records = request.result as StoredSkTemplate[];
-        resolve(
-          records
-            .map(({ data: _data, ...summary }) => summary)
-            .sort((left, right) => left.name.localeCompare(right.name, "id")),
-        );
-      };
+      request.onsuccess = () => resolve(request.result as StoredSkTemplate[]);
       request.onerror = () => reject(request.error ?? new Error("Daftar template gagal dibaca."));
     });
+
+    const refreshed: StoredSkTemplate[] = [];
+    let needsSave = false;
+    for (const record of records) {
+      if (
+        record.tanggalMulaiPelatihan !== undefined &&
+        record.namaInstruktur !== undefined &&
+        record.batch === formatBatchLabel(record.batch)
+      ) {
+        refreshed.push(record);
+      } else {
+        refreshed.push(await inspectTemplate(record.data, record.id, record.fileName));
+        needsSave = true;
+      }
+    }
+
+    if (needsSave) {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction(STORE_NAME, "readwrite");
+        const store = transaction.objectStore(STORE_NAME);
+        refreshed.forEach((record) => store.put(record));
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error ?? new Error("Pembaruan metadata template gagal."));
+        transaction.onabort = () => reject(transaction.error ?? new Error("Pembaruan metadata template dibatalkan."));
+      });
+    }
+
+    return refreshed
+      .map(({ data: _data, ...summary }) => summary)
+      .sort((left, right) => left.name.localeCompare(right.name, "id"));
   } finally {
     database.close();
   }
 }
+
 
 export async function getSkTemplate(id: string): Promise<StoredSkTemplate | null> {
   const database = await openTemplateDatabase();
@@ -298,11 +364,19 @@ export async function generateSkDocx(
   fields: SkDocumentFields,
 ): Promise<Blob> {
   const nomorSk = fields.nomorSk.trim();
-  const batch = fields.batch.trim();
+  const batch = formatBatchLabel(fields.batch);
   const namaIndustri = fields.namaIndustri.trim();
+  const namaInstruktur = fields.namaInstruktur.trim();
 
-  if (!nomorSk || !batch || !namaIndustri || !fields.tanggalSk) {
-    throw new Error("Tanggal, nomor SK, batch, dan nama industri wajib diisi.");
+  if (
+    !nomorSk ||
+    !batch ||
+    !namaIndustri ||
+    !fields.tanggalSk ||
+    (template.tanggalMulaiPelatihan && !fields.tanggalMulaiPelatihan) ||
+    (template.namaInstruktur && !namaInstruktur)
+  ) {
+    throw new Error("Lengkapi nomor SK, tanggal SK, tanggal mulai pelatihan, batch, nama industri, dan nama instruktur.");
   }
 
   const zip = await JSZip.loadAsync(template.data);
@@ -322,6 +396,16 @@ export async function generateSkDocx(
         new RegExp("Pada tanggal\\s+" + escapeRegExp(template.tanggalSk), "gi"),
         "Pada tanggal " + formatIndonesianDate(fields.tanggalSk),
       );
+      if (template.tanggalMulaiPelatihan && fields.tanggalMulaiPelatihan) {
+        replaceMatches(
+          nodes,
+          new RegExp("Pelatihan\\s+diselenggarakan\\s+mulai\\s+tanggal\\s+" + escapeRegExp(template.tanggalMulaiPelatihan), "gi"),
+          "Pelatihan diselenggarakan mulai tanggal " + formatIndonesianDate(fields.tanggalMulaiPelatihan),
+        );
+      }
+      if (template.namaInstruktur && namaInstruktur) {
+        replaceMatches(nodes, new RegExp(escapeRegExp(template.namaInstruktur), "gi"), namaInstruktur);
+      }
       replaceMatches(nodes, new RegExp(escapeRegExp(template.batch), "gi"), batch);
       replaceIndustryParagraph(nodes, template.namaIndustri, namaIndustri);
     }

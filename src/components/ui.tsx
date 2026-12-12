@@ -11,10 +11,7 @@ export function Brand({ compact = false, inverse = false }: { compact?: boolean;
         <span className={`absolute -bottom-3 -right-3 h-6 w-6 rotate-45 ${inverse ? "bg-white/30" : "bg-[#d9f99d]/50"}`} />
       </span>
       {!compact && (
-        <span className="leading-none">
-          <span className={`block font-serif text-[25px] font-bold tracking-[-0.045em] ${inverse ? "text-white" : "text-[#17231e]"}`}>LBM<span className="text-[#79a825]">.</span></span>
-          <span className={`mt-1 block text-[9px] font-bold uppercase tracking-[0.19em] ${inverse ? "text-white/45" : "text-[#87918b]"}`}>Laporan BLK Meulaboh · by MUJAHIID</span>
-        </span>
+        <span className={`font-serif text-[25px] font-bold leading-none tracking-[-0.045em] ${inverse ? "text-white" : "text-[#17231e]"}`}>LBM<span className="text-[#79a825]">.</span></span>
       )}
     </div>
   );

@@ -4,7 +4,7 @@ import { Brand } from "@/components/ui";
 
 export default function NotFound() {
   return (
-    <main className="grid min-h-screen place-items-center bg-[#f5f6f2] p-6">
+    <main className="grid min-h-[calc(100vh-44px)] place-items-center bg-[#f5f6f2] p-6">
       <div className="w-full max-w-lg text-center">
         <div className="flex justify-center"><Brand /></div>
         <div className="mt-10 rounded-[28px] border border-[#e0e5dd] bg-white px-7 py-12 shadow-[0_20px_60px_rgba(24,42,32,0.07)]">

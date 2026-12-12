@@ -240,10 +240,10 @@ export function Workspace({ initialDocuments, initialFolders, initialActivities,
   );
 
   return (
-    <div className="min-h-screen bg-[#f5f6f2] text-[#1d2b23]">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[252px] flex-col bg-[#142b23] lg:flex">{sidebarContent}</aside>
+    <div className="min-h-[calc(100vh-44px)] bg-[#f5f6f2] text-[#1d2b23]">
+      <aside className="fixed bottom-11 left-0 top-0 z-40 hidden w-[252px] flex-col bg-[#142b23] lg:flex">{sidebarContent}</aside>
       {mobileMenu && <button aria-label="Tutup navigasi" onClick={() => setMobileMenu(false)} className="fixed inset-0 z-50 bg-[#0c1712]/50 backdrop-blur-sm lg:hidden" />}
-      <aside className={`fixed inset-y-0 left-0 z-[60] flex w-[270px] flex-col bg-[#142b23] transition-transform duration-300 lg:hidden ${mobileMenu ? "translate-x-0" : "-translate-x-full"}`}>
+      <aside className={`fixed bottom-11 left-0 top-0 z-[60] flex w-[270px] flex-col bg-[#142b23] transition-transform duration-300 lg:hidden ${mobileMenu ? "translate-x-0" : "-translate-x-full"}`}>
         <button onClick={() => setMobileMenu(false)} className="absolute right-3 top-6 z-10 grid h-8 w-8 place-items-center rounded-full text-white/60 hover:bg-white/10"><X size={18} /></button>{sidebarContent}
       </aside>
 
