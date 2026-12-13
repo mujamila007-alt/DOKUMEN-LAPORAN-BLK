@@ -304,6 +304,7 @@ function updateWorksheet(doc: Document, fields: AttendanceFields): void {
   setCellText(doc, "E18", ": " + fields.mingguKe.trim());
   setCellText(doc, "E19", ": " + fields.jumlahJP.trim());
   setCellText(doc, "E20", ": " + fields.bulan.trim());
+  setCellText(doc, "O37", fields.jumlahJP.trim());
   fields.days.forEach((day, index) => {
     const firstRow = DAY_ROWS[index], secondRow = firstRow + 1;
     setCellText(doc, "D" + firstRow, day.day.trim());

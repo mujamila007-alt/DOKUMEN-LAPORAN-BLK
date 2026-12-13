@@ -76,9 +76,12 @@ export function AttendanceInstructorOrganizer() {
     setFields(current => current ? { ...current, [key]: value } : current);
   }
   function updateDay(index: number, key: "day" | "date" | "totalJP" | "signature", value: string) {
-    setFields(current => current ? {
-      ...current, days: current.days.map((day, i) => i === index ? { ...day, [key]: value } : day),
-    } : current);
+    setFields(current => {
+      if (!current) return current;
+      const days = current.days.map((day, i) => i === index ? { ...day, [key]: value } : day);
+      const total = days.reduce((sum, day) => sum + Number(day.totalJP.match(/\d+/)?.[0] ?? 0), 0);
+      return { ...current, days, jumlahJP: total + " JP" };
+    });
   }
   function updateSession(dayIndex: number, sessionIndex: 0 | 1, key: keyof AttendanceSession, value: string) {
     setFields(current => current ? {
@@ -206,8 +209,8 @@ export function AttendanceInstructorOrganizer() {
                       <label className={smallLabel}>Minggu ke
                         <input className={fieldClass} value={fields.mingguKe} onChange={event => updateField("mingguKe", event.target.value)} />
                       </label>
-                      <label className={smallLabel}>Jumlah jam pelatihan
-                        <input className={fieldClass} value={fields.jumlahJP} onChange={event => updateField("jumlahJP", event.target.value)} />
+                      <label className={smallLabel}>Jumlah jam pelatihan (otomatis)
+                        <input className={fieldClass} value={fields.jumlahJP} readOnly aria-readonly="true" />
                       </label>
                       <label className={smallLabel}>Bulan
                         <input className={fieldClass} value={fields.bulan} onChange={event => updateField("bulan", event.target.value)} />
