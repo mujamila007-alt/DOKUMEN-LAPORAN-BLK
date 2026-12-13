@@ -199,6 +199,7 @@ export function Workspace({ initialDocuments, initialFolders, initialActivities,
       <div className="px-4">
         <button onClick={() => { setNewDocumentOpen(true); setMobileMenu(false); }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#d9f99d] px-4 py-3 text-[13px] font-bold text-[#193326] transition hover:bg-[#ccf784]"><Plus size={17} strokeWidth={2.5} /> Dokumen baru</button>
         <Link href="/sk-penyelenggara" className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-[12px] font-semibold text-white/80 transition hover:bg-white/10 hover:text-white"><FileCheck2 size={16}/> SK Penyelenggara</Link>
+        <Link href="/daftar-hadir-instruktur" className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-[12px] font-semibold text-white/80 transition hover:bg-white/10 hover:text-white"><FileText size={16}/> Daftar Hadir Instruktur</Link>
         <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.035] p-2">
           <p className="px-2 pb-1 pt-1 text-[9px] font-bold uppercase tracking-[0.16em] text-white/35">SK Non Batch</p>
           <Link href="/sk-instruktur" className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-[11px] font-semibold text-white/75 transition hover:bg-white/10 hover:text-white"><FileText size={14}/> SK Instruktur</Link>
